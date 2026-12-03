@@ -1,11 +1,12 @@
+
 name: Build MH4U Zave Alpha from ZIP
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'MH4U-Zave-Alpha-0.1-source.zip'
-      - '.github/workflows/build.yml'
+      - 'MH4U-Zave-Alpha-0.1-source-corrected.zip'
+      - '.github/workflows/MH4U-Zave-build.yml'
 
 permissions:
   contents: read
@@ -18,6 +19,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,13 +28,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE='MH4U-Zave-Alpha-0.1-source.zip'
-          test -f "$ZIP_FILE" || { echo "Falta $ZIP_FILE en la raíz del repositorio"; exit 1; }
+
+          ZIP_FILE="MH4U-Zave-Alpha-0.1-source-corrected.zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: No se encontró $ZIP_FILE en la raíz."
+            ls -lah
+            exit 1
+          fi
+
+          echo "Comprobando ZIP..."
           unzip -t "$ZIP_FILE"
+
           mkdir -p project-src
           unzip -q "$ZIP_FILE" -d project-src
+
           PROJECT="$PWD/project-src/MH4U-Zave-Alpha"
-          test -f "$PROJECT/settings.gradle" || { echo 'No se encontró settings.gradle'; find project-src -maxdepth 3 -type f | head -60; exit 1; }
+
+          if [ ! -f "$PROJECT/settings.gradle" ] && [ ! -f "$PROJECT/settings.gradle.kts" ]; then
+            echo "ERROR: No se encontró settings.gradle."
+            find project-src -maxdepth 4 -type f | head -80
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
 
       - name: Set up Java 17
@@ -40,14 +58,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: project-src/MH4U-Zave-Alpha/**/*.gradle*
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android platform, NDK and CMake
+      - name: Install Android SDK components
         shell: bash
         run: |
           yes | sdkmanager --licenses >/dev/null || true
+
           sdkmanager \
             "platform-tools" \
             "platforms;android-35" \
@@ -58,14 +79,18 @@ jobs:
       - name: Build debug APK
         shell: bash
         run: |
+          set -euo pipefail
           cd "$PROJECT_DIR"
+
           chmod +x ./gradlew
+
           ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MH4U-Zave-Alpha-0.1
           path: project-src/MH4U-Zave-Alpha/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+          
