@@ -1,0 +1,71 @@
+name: Build MH4U Zave Alpha from ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'MH4U-Zave-Alpha-0.1-source.zip'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mh4u-zave-alpha-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE='MH4U-Zave-Alpha-0.1-source.zip'
+          test -f "$ZIP_FILE" || { echo "Falta $ZIP_FILE en la raíz del repositorio"; exit 1; }
+          unzip -t "$ZIP_FILE"
+          mkdir -p project-src
+          unzip -q "$ZIP_FILE" -d project-src
+          PROJECT="$PWD/project-src/MH4U-Zave-Alpha"
+          test -f "$PROJECT/settings.gradle" || { echo 'No se encontró settings.gradle'; find project-src -maxdepth 3 -type f | head -60; exit 1; }
+          echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform, NDK and CMake
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.0.12077973" \
+            "cmake;3.22.1"
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MH4U-Zave-Alpha-0.1
+          path: project-src/MH4U-Zave-Alpha/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
