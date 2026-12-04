@@ -11,45 +11,33 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: mh4u-zave-alpha-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Android project
+      - name: Extract project
         shell: bash
         run: |
           set -euo pipefail
-
           ZIP_FILE="MH4U-Zave-Alpha-0.1-source-corrected.zip"
 
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: No se encontró $ZIP_FILE en la raíz."
-            ls -lah
+          test -f "$ZIP_FILE" || {
+            echo "No se encontró $ZIP_FILE"
             exit 1
-          fi
+          }
 
-          echo "Comprobando ZIP..."
           unzip -t "$ZIP_FILE"
-
           mkdir -p project-src
           unzip -q "$ZIP_FILE" -d project-src
 
           PROJECT="$PWD/project-src/MH4U-Zave-Alpha"
-
-          if [ ! -f "$PROJECT/settings.gradle" ] && [ ! -f "$PROJECT/settings.gradle.kts" ]; then
-            echo "ERROR: No se encontró settings.gradle."
-            find project-src -maxdepth 4 -type f | head -80
-            exit 1
-          fi
+          test -f "$PROJECT/gradlew"
+          test -f "$PROJECT/settings.gradle"
 
           echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
 
@@ -58,32 +46,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
-          cache-dependency-path: project-src/MH4U-Zave-Alpha/**/*.gradle*
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.0.12077973 cmake;3.22.1'
 
-      - name: Install Android SDK components
-        shell: bash
-        run: |
-          yes | sdkmanager --licenses >/dev/null || true
-
-          sdkmanager \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;27.0.12077973" \
-            "cmake;3.22.1"
-
-      - name: Build debug APK
+      - name: Build APK
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-
-          chmod +x ./gradlew
-
+          chmod +x gradlew
           ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
       - name: Upload APK
